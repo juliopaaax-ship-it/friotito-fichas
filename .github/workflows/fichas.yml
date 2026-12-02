@@ -1,0 +1,45 @@
+name: Sincronizar fichas públicas
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fichas.yml', 'sync.mjs', 'sync.test.mjs']
+  schedule:
+    - cron: '37 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: friotito-fichas
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node --test sync.test.mjs
+      - name: Comprobar si cambió algo
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node sync.mjs plan
+      - name: Instalar el navegador si hay fichas que preparar
+        if: steps.plan.outputs.render == 'true'
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          npx playwright install chromium
+      - name: Actualizar las fichas y el catálogo
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FRIOTITO_BOOTSTRAP: ${{ github.event_name != 'schedule' }}
+        run: node sync.mjs publish
